@@ -2,12 +2,13 @@
 set -euo pipefail
 
 target="${INPUT_PATH:-.}"
-package_version="${INPUT_PACKAGE_VERSION:-4.28.0}"
+package_version="${INPUT_PACKAGE_VERSION:-5.0.0}"
+module_version="${INPUT_MODULE_VERSION:-}"
 mode="${INPUT_MODE:-static}"
 language="${INPUT_LANGUAGE:-auto}"
 file_timeout="${INPUT_FILE_TIMEOUT:-30}"
 
-out_dir="${RUNNER_TEMP:-/tmp}/cognium-ai"
+out_dir="${RUNNER_TEMP:-/tmp}/cognium"
 json_file="$out_dir/results.json"
 sarif_file="$out_dir/results.sarif"
 version_file="$out_dir/version.txt"
@@ -57,36 +58,59 @@ redact_args() {
   redacted_cmd="${out[*]}"
 }
 
-# Pass the API key to cognium-ai through the environment, never on argv.
+# Pass the API key to cognium through the environment, never on argv.
 if [[ -n "${INPUT_LLM_API_KEY:-}" ]]; then
   mask_value "$INPUT_LLM_API_KEY"
   export LLM_API_KEY="$INPUT_LLM_API_KEY"
 fi
 
-echo "Installing cognium-ai@$package_version"
-npm install -g "cognium-ai@$package_version"
-
-cognium-ai --version > "$version_file" 2>/dev/null || true
-
-scan_args=(scan "$target" --file-timeout "$file_timeout" --quiet)
+# package-version names a cognium version. cognium below 5 is a different,
+# deprecated scanner, and a cognium-ai version (4.x) is not a cognium version.
+if [[ "$package_version" =~ ^[0-4]\. ]]; then
+  echo "package-version $package_version is not a cognium 5 version." >&2
+  echo "This action now installs cognium 5, which replaced cognium-ai. Use 5.0.0 or later, or pin cogniumhq/cognium-ai-action@v1 to keep cognium-ai." >&2
+  exit 2
+fi
 
 case "$mode" in
-  static)
-    scan_args+=(--no-llm)
-    ;;
-  llm)
-    scan_args+=(--llm)
-    ;;
-  enrich)
-    scan_args+=(--llm --no-llm-verify)
-    ;;
-  verify)
-    scan_args+=(--llm-verify)
-    ;;
+  static | llm | enrich | verify) ;;
   *)
-    echo "Unsupported cognium-ai mode: $mode" >&2
+    echo "Unsupported mode: $mode" >&2
     echo "Use one of: static, llm, enrich, verify" >&2
     exit 2
+    ;;
+esac
+
+if [[ ! "$file_timeout" =~ ^[0-9]+$ ]]; then
+  echo "file-timeout must be a whole number of seconds, got: $file_timeout" >&2
+  exit 2
+fi
+
+packages=("cognium@$package_version")
+if [[ "$mode" != "static" ]]; then
+  # Model-backed scans come from the optional circle-ir-ai module
+  # (PolyForm Noncommercial 1.0.0). Static scans install only cognium (MIT).
+  packages+=("circle-ir-ai${module_version:+@$module_version}")
+fi
+
+echo "Installing ${packages[*]}"
+npm install -g "${packages[@]}"
+
+cognium version > "$version_file" 2>/dev/null || true
+if [[ "$mode" != "static" ]]; then
+  # Shows whether the circle-ir-ai module loaded. A module built on another
+  # circle-ir minor is refused there, with one line naming the install.
+  cognium doctor || true
+fi
+
+scan_args=(scan "$target" --quiet --file-timeout-ms "$((file_timeout * 1000))")
+
+case "$mode" in
+  llm | verify)
+    scan_args+=(--llm --llm-verify)
+    ;;
+  enrich)
+    scan_args+=(--llm)
     ;;
 esac
 
@@ -103,17 +127,14 @@ if [[ -n "${INPUT_LLM_MODEL:-}" ]]; then
 fi
 
 if [[ -n "${INPUT_MAX_FILES:-}" ]]; then
-  scan_args+=(--max-files "$INPUT_MAX_FILES")
+  echo "::warning::max-files is not supported by cognium 5 and is ignored."
 fi
 
 if [[ -n "${INPUT_CATEGORIES:-}" ]]; then
-  IFS=',' read -r -a categories <<< "$INPUT_CATEGORIES"
-  for category in "${categories[@]}"; do
-    trimmed="$(echo "$category" | xargs)"
-    if [[ -n "$trimmed" ]]; then
-      scan_args+=(--category "$trimmed")
-    fi
-  done
+  categories="$(printf '%s' "$INPUT_CATEGORIES" | tr -d '[:space:]')"
+  if [[ -n "$categories" ]]; then
+    scan_args+=(--category "$categories")
+  fi
 fi
 
 if [[ -n "${INPUT_EXTRA_ARGS:-}" ]]; then
@@ -123,12 +144,23 @@ fi
 
 redact_args "${scan_args[@]}"
 
-echo "Running native SARIF scan: cognium-ai $redacted_cmd -f sarif -o $sarif_file"
-cognium-ai "${scan_args[@]}" -f sarif -o "$sarif_file"
+# cognium 5 exits 1 when it reports findings: a result, not a failure.
+# 2 (usage or config error) and 3 (analysis incomplete) stop the job.
+run_cognium() {
+  local rc=0
+  cognium "$@" || rc=$?
+  if [[ "$rc" -ne 0 && "$rc" -ne 1 ]]; then
+    echo "cognium exited with code $rc" >&2
+    exit "$rc"
+  fi
+}
+
+echo "Running SARIF scan: cognium $redacted_cmd -f sarif -o $sarif_file"
+run_cognium "${scan_args[@]}" -f sarif -o "$sarif_file"
 
 if [[ "${INPUT_JSON_OUTPUT:-false}" == "true" ]]; then
-  echo "Generating native JSON output: cognium-ai $redacted_cmd -f json -o $json_file"
-  cognium-ai "${scan_args[@]}" -f json -o "$json_file"
+  echo "Generating JSON output: cognium $redacted_cmd -f json -o $json_file"
+  run_cognium "${scan_args[@]}" -f json -o "$json_file"
 fi
 
 findings_total="$(node -e "const fs=require('fs'); const s=fs.readFileSync(process.argv[1],'utf8'); const j=JSON.parse(s); const r=j.runs?.[0]?.results || []; console.log(r.length)" "$sarif_file")"

@@ -1,6 +1,6 @@
 name: Cognium AI Security Scan
 author: Cognium
-description: Run cognium-ai SAST and publish SARIF results to GitHub code scanning.
+description: Run cognium scan (the open-source checking engine behind Cognium Autonomous Loop) and publish SARIF results to GitHub code scanning.
 
 branding:
   icon: shield
@@ -12,11 +12,15 @@ inputs:
     required: false
     default: .
   package-version:
-    description: npm version of cognium-ai to install.
+    description: npm version of cognium to install (5.0.0 or later; cognium replaced cognium-ai).
     required: false
-    default: "4.28.0"
+    default: "5.0.0"
+  module-version:
+    description: npm version of the optional circle-ir-ai module, installed only for the llm, enrich and verify modes. Empty installs the latest. circle-ir-ai is licensed under PolyForm Noncommercial 1.0.0.
+    required: false
+    default: ""
   mode:
-    description: Scan mode. Use static for deterministic scanning, llm for LLM enrichment and verification, enrich for LLM enrichment without the verification pass, or verify for the LLM verification pass.
+    description: Scan mode. static runs the deterministic scan (cognium only, MIT). llm and verify run cognium scan --llm --llm-verify, and enrich runs cognium scan --llm; these three install the circle-ir-ai module and need an LLM endpoint.
     required: false
     default: static
   language:
@@ -28,7 +32,7 @@ inputs:
     required: false
     default: "true"
   json-output:
-    description: Also generate a native cognium-ai JSON result file. This runs a second scan.
+    description: Also generate a native cognium JSON result file. This runs a second scan.
     required: false
     default: "false"
   fail-on-findings:
@@ -48,19 +52,19 @@ inputs:
     required: false
     default: ""
   file-timeout:
-    description: Per-file scan timeout in seconds.
+    description: Per-file scan timeout in seconds (passed as --file-timeout-ms).
     required: false
     default: "30"
   max-files:
-    description: Optional maximum number of files to scan.
+    description: Not supported by cognium 5; ignored with a warning. Kept so existing workflows do not fail.
     required: false
     default: ""
   categories:
-    description: Optional comma-separated category filters passed to cognium-ai.
+    description: Optional comma-separated category filters passed to cognium scan --category.
     required: false
     default: ""
   extra-args:
-    description: Additional cognium-ai scan arguments. Keep this for trusted workflow configuration only.
+    description: Additional cognium scan arguments. Keep this for trusted workflow configuration only.
     required: false
     default: ""
 
@@ -69,10 +73,10 @@ outputs:
     description: Path to the generated SARIF file.
     value: ${{ steps.scan.outputs.sarif-file }}
   json-file:
-    description: Path to the native cognium-ai JSON result file when json-output is true.
+    description: Path to the native cognium JSON result file when json-output is true.
     value: ${{ steps.scan.outputs.json-file }}
   findings-total:
-    description: Total findings parsed from cognium-ai output.
+    description: Total findings parsed from cognium output.
     value: ${{ steps.scan.outputs.findings-total }}
 
 runs:
@@ -83,13 +87,14 @@ runs:
       with:
         node-version: "22"
 
-    - name: Run cognium-ai
+    - name: Run cognium
       id: scan
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/scripts/run.sh"
       env:
         INPUT_PATH: ${{ inputs.path }}
         INPUT_PACKAGE_VERSION: ${{ inputs.package-version }}
+        INPUT_MODULE_VERSION: ${{ inputs.module-version }}
         INPUT_MODE: ${{ inputs.mode }}
         INPUT_LANGUAGE: ${{ inputs.language }}
         INPUT_JSON_OUTPUT: ${{ inputs.json-output }}
@@ -112,5 +117,5 @@ runs:
       if: ${{ inputs.fail-on-findings == 'true' && steps.scan.outputs.findings-total != '0' }}
       shell: bash
       run: |
-        echo "cognium-ai reported ${{ steps.scan.outputs.findings-total }} finding(s)."
+        echo "cognium reported ${{ steps.scan.outputs.findings-total }} finding(s)."
         exit 1

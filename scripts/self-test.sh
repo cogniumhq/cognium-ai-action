@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Runs scripts/run.sh against stub npm and cognium-ai binaries and checks that
-# secret inputs never reach the log or the cognium-ai command line.
+# Runs scripts/run.sh against stub npm and cognium binaries and checks that
+# secret inputs never reach the log or the cognium command line, and that the
+# inputs map onto the cognium 5 command line.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -9,25 +10,28 @@ trap 'rm -rf "$work"' EXIT
 
 mkdir -p "$work/bin"
 
-cat > "$work/bin/npm" <<'EOF'
+cat > "$work/bin/npm" <<'STUB'
 #!/usr/bin/env bash
+printf '%s\n' "$@" >> "$STUB_NPM_LOG"
 exit 0
-EOF
+STUB
 
-cat > "$work/bin/cognium-ai" <<'EOF'
+cat > "$work/bin/cognium" <<'STUB'
 #!/usr/bin/env bash
-if [[ "${1:-}" == "--version" ]]; then
+if [[ "${1:-}" == "version" || "${1:-}" == "doctor" ]]; then
   echo "0.0.0-stub"
   exit 0
 fi
 printf '%s\n' "$@" >> "$STUB_ARGV_LOG"
 printf '%s\n' "${LLM_API_KEY:-}" >> "$STUB_ENV_LOG"
-# cognium-ai 4.28.0 has no --llm-enrich and rejects unknown options.
+# cognium 5 rejects unknown options with a usage error (exit 2).
 for arg in "$@"; do
-  if [[ "$arg" == "--llm-enrich" ]]; then
-    echo "error: unknown option '$arg'" >&2
-    exit 1
-  fi
+  case "$arg" in
+    --llm-enrich | --no-llm | --no-llm-verify | --file-timeout | --max-files)
+      echo "error: unknown option '$arg'" >&2
+      exit 2
+      ;;
+  esac
 done
 out=""
 while [[ $# -gt 0 ]]; do
@@ -37,10 +41,12 @@ while [[ $# -gt 0 ]]; do
   fi
   shift
 done
-echo '{"version":"2.1.0","runs":[{"results":[]}]}' > "$out"
-EOF
+echo '{"version":"2.1.0","runs":[{"results":[{}]}]}' > "$out"
+# One finding: cognium 5 exits 1, which the action treats as a result.
+exit 1
+STUB
 
-chmod +x "$work/bin/npm" "$work/bin/cognium-ai"
+chmod +x "$work/bin/npm" "$work/bin/cognium"
 
 failures=0
 
@@ -65,6 +71,7 @@ run_case() {
   mkdir -p "$case_dir"
   : > "$case_dir/argv"
   : > "$case_dir/env"
+  : > "$case_dir/npm"
   : > "$case_dir/github_output"
 
   if ! env -i PATH="$work/bin:$PATH" HOME="$HOME" \
@@ -72,6 +79,7 @@ run_case() {
     GITHUB_OUTPUT="$case_dir/github_output" \
     STUB_ARGV_LOG="$case_dir/argv" \
     STUB_ENV_LOG="$case_dir/env" \
+    STUB_NPM_LOG="$case_dir/npm" \
     "$@" \
     bash "$script_dir/run.sh" > "$case_dir/log" 2>&1; then
     fail "$name: run.sh exited non-zero"
@@ -105,10 +113,13 @@ run_case input-key "$input_key" -- \
   INPUT_LLM_MODEL=test-model
 
 if grep -qF -- "$input_key" "$work/input-key/argv"; then
-  fail "input-key: key was passed on the cognium-ai command line"
+  fail "input-key: key was passed on the cognium command line"
 fi
 if [[ "$(sort -u "$work/input-key/env")" != "$input_key" ]]; then
-  fail "input-key: LLM_API_KEY was not passed to cognium-ai"
+  fail "input-key: LLM_API_KEY was not passed to cognium"
+fi
+if ! grep -qxF -- "--llm-verify" "$work/input-key/argv"; then
+  fail "input-key: mode llm did not pass --llm --llm-verify"
 fi
 
 extra_key="test-extra-key-91d2aa"
@@ -132,8 +143,47 @@ run_case enrich "$enrich_key" -- \
   INPUT_LLM_API_KEY="$enrich_key"
 
 if ! grep -qxF -- "--llm" "$work/enrich/argv" ||
-  ! grep -qxF -- "--no-llm-verify" "$work/enrich/argv"; then
-  fail "enrich: expected --llm --no-llm-verify on the cognium-ai command line"
+  grep -qxF -- "--llm-verify" "$work/enrich/argv"; then
+  fail "enrich: expected --llm without --llm-verify on the cognium command line"
+fi
+if ! grep -qxF -- "circle-ir-ai" "$work/enrich/npm"; then
+  fail "enrich: circle-ir-ai was not installed for a model-backed scan"
+fi
+
+run_case static -- \
+  INPUT_MODE=static \
+  INPUT_FILE_TIMEOUT=5 \
+  INPUT_CATEGORIES="security, reliability"
+
+if grep -qxF -- "--llm" "$work/static/argv"; then
+  fail "static: --llm on the command line"
+fi
+if ! grep -qxF -- "5000" "$work/static/argv"; then
+  fail "static: file-timeout not passed as --file-timeout-ms 5000"
+fi
+if ! grep -qxF -- "security,reliability" "$work/static/argv"; then
+  fail "static: categories not passed as one --category list"
+fi
+if grep -qF -- "circle-ir-ai" "$work/static/npm"; then
+  fail "static: circle-ir-ai was installed for a static scan"
+fi
+if ! grep -qxF -- "cognium@5.0.0" "$work/static/npm"; then
+  fail "static: cognium@5.0.0 was not installed by default"
+fi
+if ! grep -qxF -- "findings-total=1" "$work/static/github_output"; then
+  fail "static: findings-total=1 not written after a scan that exited 1"
+fi
+
+# A cognium-ai version passed as package-version is refused with exit 2.
+old_rc=0
+env -i PATH="$work/bin:$PATH" HOME="$HOME" RUNNER_TEMP="$work" GITHUB_OUTPUT=/dev/null \
+  STUB_ARGV_LOG=/dev/null STUB_ENV_LOG=/dev/null STUB_NPM_LOG=/dev/null \
+  INPUT_PACKAGE_VERSION=4.28.0 \
+  bash "$script_dir/run.sh" > "$work/old-version.log" 2>&1 || old_rc=$?
+if [[ "$old_rc" -ne 2 ]]; then
+  fail "old-version: package-version 4.28.0 exited $old_rc, expected 2"
+else
+  echo "ok: old-version"
 fi
 
 if [[ "$failures" -gt 0 ]]; then

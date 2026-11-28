@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: cogniumhq/cognium-ai-action@v1
+      - uses: cogniumhq/cognium-ai-action@v2
         with:
           mode: static
           path: .
