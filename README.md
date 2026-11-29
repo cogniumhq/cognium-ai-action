@@ -1,13 +1,15 @@
+> **Archived. Use cognium:** this action is replaced by the `cognium` GitHub Action in [cogniumhq/cognium-dev](https://github.com/cogniumhq/cognium-dev) (`uses: cogniumhq/cognium-dev/packages/cli@<tag>`), which runs [`cognium`](https://www.npmjs.com/package/cognium) 5, the one Cognium CLI. `v2` below is this action's last release; `v1` keeps installing `cognium-ai`.
+
 # Cognium AI Security Scan
 
-Run `cognium-ai` in GitHub Actions and publish SARIF results to GitHub code scanning.
+Run `cognium scan` in GitHub Actions and publish SARIF results to GitHub code scanning. `cognium` is the open-source checking engine behind [Cognium Autonomous Loop](https://cognium.net).
 
-This action is intended for the GitHub Actions Marketplace under the Security category. It installs the `cognium-ai` npm package, scans the repository using native SARIF output, and optionally uploads the SARIF file through `github/codeql-action/upload-sarif`.
+The action installs the `cognium` npm package (5.0.0 by default), scans the repository with native SARIF output, and optionally uploads the SARIF file through `github/codeql-action/upload-sarif`.
 
 ## Usage
 
 ```yaml
-name: Cognium AI Security Scan
+name: cognium scan
 
 on:
   push:
@@ -20,18 +22,28 @@ permissions:
   security-events: write
 
 jobs:
-  cognium-ai:
+  cognium:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: cogniumhq/cognium-ai-action@v1
+      - uses: cogniumhq/cognium-ai-action@v2
         with:
           mode: static
           path: .
           upload-sarif: "true"
 ```
 
-## LLM-Enriched Scan
+## Moving from v1
+
+`v2` installs `cognium` 5 instead of `cognium-ai`:
+
+- `package-version` now names a `cognium` version. A 4.x value (a `cognium-ai` version) stops the job with exit 2; pin `@v1` to keep `cognium-ai`.
+- `mode: static` runs `cognium scan` with no model. `llm` and `verify` run `cognium scan --llm --llm-verify`, and `enrich` runs `cognium scan --llm`. These three install the optional `circle-ir-ai` module next to `cognium` (see [Licensing](#licensing)).
+- `file-timeout` is passed as `--file-timeout-ms`. `max-files` is not supported by `cognium` 5 and is ignored with a warning.
+- `cognium` exits `1` when it reports findings; the action treats that as a result and applies `fail-on-findings`. Exit `2` (usage or config error) and `3` (analysis incomplete) fail the job.
+- SARIF is still uploaded under the `cognium-ai` category, so existing code-scanning alerts carry over.
+
+## Model-backed scan
 
 GitHub Models requires `models: read`.
 
@@ -42,11 +54,11 @@ permissions:
   models: read
 
 jobs:
-  cognium-ai:
+  cognium:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: cogniumhq/cognium-ai-action@v1
+      - uses: cogniumhq/cognium-ai-action@v2
         with:
           mode: llm
           llm-base-url: https://models.github.ai/inference
@@ -61,35 +73,35 @@ Pass `llm-api-key` from `secrets.*`. Before a step runs, the runner prints its `
 | Input | Default | Description |
 | --- | --- | --- |
 | `path` | `.` | Path to scan, relative to the repository root. |
-| `package-version` | `4.28.0` | npm version of `cognium-ai` to install. |
-| `mode` | `static` | `static`, `llm`, `enrich` (LLM without the verification pass), or `verify`. |
-| `language` | `auto` | Optional language filter such as `java`, `javascript`, `typescript`, `python`, `rust`, or `bash`. |
+| `package-version` | `5.0.0` | npm version of `cognium` to install (5.0.0 or later). |
+| `module-version` | empty | npm version of the optional `circle-ir-ai` module, installed only for `llm`, `enrich` and `verify`. Empty installs the latest. |
+| `mode` | `static` | `static`, `llm`, `enrich` (model without the verification pass), or `verify`. |
+| `language` | `auto` | Optional language filter such as `java`, `javascript`, `typescript`, `python`, `go`, `rust`, `bash`, `html` or `csharp`. |
 | `upload-sarif` | `true` | Upload SARIF results to GitHub code scanning. |
 | `json-output` | `false` | Also generate a native JSON result file. This runs a second scan. |
 | `fail-on-findings` | `false` | Fail the job when one or more findings are reported. |
-| `llm-base-url` | empty | OpenAI-compatible LLM base URL for LLM mode. |
-| `llm-api-key` | empty | LLM API key. Pass it from `secrets.*`; see [LLM-Enriched Scan](#llm-enriched-scan). Passed to `cognium-ai` as `LLM_API_KEY`, never on the command line. |
-| `llm-model` | empty | LLM model name for LLM mode. |
+| `llm-base-url` | empty | OpenAI-compatible LLM base URL for the model-backed modes. |
+| `llm-api-key` | empty | LLM API key. Pass it from `secrets.*`; see [Model-backed scan](#model-backed-scan). Passed to `cognium` as `LLM_API_KEY`, never on the command line. |
+| `llm-model` | empty | LLM model name for the model-backed modes. |
 | `file-timeout` | `30` | Per-file scan timeout in seconds. |
-| `max-files` | empty | Optional maximum number of files to scan. |
+| `max-files` | empty | Not supported by `cognium` 5; ignored with a warning. |
 | `categories` | empty | Optional comma-separated category filters. |
-| `extra-args` | empty | Additional trusted `cognium-ai scan` arguments. |
+| `extra-args` | empty | Additional trusted `cognium scan` arguments. |
 
 ## Outputs
 
 | Output | Description |
 | --- | --- |
 | `sarif-file` | Path to the generated SARIF file. |
-| `json-file` | Path to the native `cognium-ai` JSON result file when `json-output` is `true`. |
+| `json-file` | Path to the native `cognium` JSON result file when `json-output` is `true`. |
 | `findings-total` | Total findings parsed into SARIF. |
 
-## Marketplace Publishing
+## Licensing
 
-1. Keep this repository public.
-2. Keep a single root `action.yml` metadata file.
-3. Do not add `.github/workflows` to this repository before Marketplace publication.
-4. Draft a release, select **Publish this Action to the GitHub Marketplace**, and choose **Security** as the primary category.
-5. Publish the first release as `v1.0.0`, then move or create a `v1` major-version tag for user workflows.
+This action's code is MIT. What it installs is licensed separately:
+
+- `cognium` (and `circle-ir`, which it depends on) is MIT. `mode: static` installs only these.
+- `circle-ir-ai`, installed for `llm`, `enrich` and `verify`, is licensed under the **PolyForm Noncommercial License 1.0.0**. Read its terms before you use a model-backed mode in commercial work.
 
 ## License
 

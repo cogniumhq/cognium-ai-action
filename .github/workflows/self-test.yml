@@ -16,10 +16,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Run self-test with stub cognium-ai
+      - name: Run self-test with stub cognium
         run: bash scripts/self-test.sh
 
-      - name: Run real cognium-ai and check the key is not printed
+      - name: Run real cognium and check the key is not printed
         env:
           INPUT_PATH: scripts
           INPUT_MODE: static
