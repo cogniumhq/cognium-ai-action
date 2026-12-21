@@ -25,7 +25,7 @@ jobs:
   cognium:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: cogniumhq/cognium-ai-action@v2
         with:
           mode: static
@@ -57,7 +57,7 @@ jobs:
   cognium:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: cogniumhq/cognium-ai-action@v2
         with:
           mode: llm
@@ -95,6 +95,10 @@ Pass `llm-api-key` from `secrets.*`. Before a step runs, the runner prints its `
 | `sarif-file` | Path to the generated SARIF file. |
 | `json-file` | Path to the native `cognium` JSON result file when `json-output` is `true`. |
 | `findings-total` | Total findings parsed into SARIF. |
+
+## Node.js runtime
+
+The actions this action calls (`actions/setup-node` and `github/codeql-action/upload-sarif`) run on the runner's Node.js 24, so they do not trigger the Node.js 20 deprecation warning. Separately, the action installs Node.js 22 with `actions/setup-node` to run `cognium` itself; that is the scan's runtime, not the runtime of the actions, and it does not need to change for the Node.js 24 move.
 
 ## Licensing
 
