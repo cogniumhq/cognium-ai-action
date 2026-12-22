@@ -118,12 +118,19 @@ if [[ -n "$language" && "$language" != "auto" && "$language" != "all" ]]; then
   scan_args+=(--language "$language")
 fi
 
+# cognium 5 `scan` has no --llm-base-url / --llm-model options (it exits 2
+# with "unknown option"). The circle-ir-ai module reads the endpoint from
+# LLM_BASE_URL and the model from LLM_ENRICHMENT_MODEL, which also covers the
+# verification phase unless LLM_VERIFICATION_MODEL is set.
 if [[ -n "${INPUT_LLM_BASE_URL:-}" ]]; then
-  scan_args+=(--llm-base-url "$INPUT_LLM_BASE_URL")
+  if [[ "$INPUT_LLM_BASE_URL" == *://*@* ]]; then
+    mask_value "$(printf '%s' "$INPUT_LLM_BASE_URL" | sed -E 's#^.*://([^/@]*)@.*$#\1#')"
+  fi
+  export LLM_BASE_URL="$INPUT_LLM_BASE_URL"
 fi
 
 if [[ -n "${INPUT_LLM_MODEL:-}" ]]; then
-  scan_args+=(--llm-model "$INPUT_LLM_MODEL")
+  export LLM_ENRICHMENT_MODEL="$INPUT_LLM_MODEL"
 fi
 
 if [[ -n "${INPUT_MAX_FILES:-}" ]]; then

@@ -80,9 +80,9 @@ Pass `llm-api-key` from `secrets.*`. Before a step runs, the runner prints its `
 | `upload-sarif` | `true` | Upload SARIF results to GitHub code scanning. |
 | `json-output` | `false` | Also generate a native JSON result file. This runs a second scan. |
 | `fail-on-findings` | `false` | Fail the job when one or more findings are reported. |
-| `llm-base-url` | empty | OpenAI-compatible LLM base URL for the model-backed modes. |
+| `llm-base-url` | empty | OpenAI-compatible LLM base URL for the model-backed modes. Passed to `cognium` as `LLM_BASE_URL` (`cognium scan` has no `--llm-base-url` option). |
 | `llm-api-key` | empty | LLM API key. Pass it from `secrets.*`; see [Model-backed scan](#model-backed-scan). Passed to `cognium` as `LLM_API_KEY`, never on the command line. |
-| `llm-model` | empty | LLM model name for the model-backed modes. |
+| `llm-model` | empty | LLM model name for the model-backed modes. Passed to `cognium` as `LLM_ENRICHMENT_MODEL`, which the verification pass also uses unless `LLM_VERIFICATION_MODEL` is set. |
 | `file-timeout` | `30` | Per-file scan timeout in seconds. |
 | `max-files` | empty | Not supported by `cognium` 5; ignored with a warning. |
 | `categories` | empty | Optional comma-separated category filters. |
