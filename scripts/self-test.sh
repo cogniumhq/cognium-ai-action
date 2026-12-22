@@ -24,10 +24,11 @@ if [[ "${1:-}" == "version" || "${1:-}" == "doctor" ]]; then
 fi
 printf '%s\n' "$@" >> "$STUB_ARGV_LOG"
 printf '%s\n' "${LLM_API_KEY:-}" >> "$STUB_ENV_LOG"
+printf 'LLM_BASE_URL=%s\nLLM_ENRICHMENT_MODEL=%s\n' "${LLM_BASE_URL:-}" "${LLM_ENRICHMENT_MODEL:-}" >> "$STUB_ENV_LOG.llm"
 # cognium 5 rejects unknown options with a usage error (exit 2).
 for arg in "$@"; do
   case "$arg" in
-    --llm-enrich | --no-llm | --no-llm-verify | --file-timeout | --max-files)
+    --llm-enrich | --no-llm | --no-llm-verify | --file-timeout | --max-files | --llm-base-url | --llm-model)
       echo "error: unknown option '$arg'" >&2
       exit 2
       ;;
@@ -71,6 +72,7 @@ run_case() {
   mkdir -p "$case_dir"
   : > "$case_dir/argv"
   : > "$case_dir/env"
+  : > "$case_dir/env.llm"
   : > "$case_dir/npm"
   : > "$case_dir/github_output"
 
@@ -115,6 +117,9 @@ run_case input-key "$input_key" -- \
 if grep -qF -- "$input_key" "$work/input-key/argv"; then
   fail "input-key: key was passed on the cognium command line"
 fi
+if ! grep -qxF -- "LLM_ENRICHMENT_MODEL=test-model" "$work/input-key/env.llm"; then
+  fail "input-key: llm-model was not passed to cognium as LLM_ENRICHMENT_MODEL"
+fi
 if [[ "$(sort -u "$work/input-key/env")" != "$input_key" ]]; then
   fail "input-key: LLM_API_KEY was not passed to cognium"
 fi
@@ -136,15 +141,27 @@ run_case base-url "user:$url_pass" -- \
 if grep -qF -- "$url_pass" "$work/base-url/visible"; then
   fail "base-url: URL password appears in the log"
 fi
+if grep -qF -- "llm.example.com" "$work/base-url/argv"; then
+  fail "base-url: the endpoint was passed on the cognium command line"
+fi
+if ! grep -qxF -- "LLM_BASE_URL=https://user:$url_pass@llm.example.com/v1" "$work/base-url/env.llm"; then
+  fail "base-url: llm-base-url was not passed to cognium as LLM_BASE_URL"
+fi
 
 enrich_key="test-enrich-key-e4a8d1"
 run_case enrich "$enrich_key" -- \
   INPUT_MODE=enrich \
-  INPUT_LLM_API_KEY="$enrich_key"
+  INPUT_LLM_API_KEY="$enrich_key" \
+  INPUT_LLM_BASE_URL="https://llm.example.com/v1" \
+  INPUT_LLM_MODEL=enrich-model
 
 if ! grep -qxF -- "--llm" "$work/enrich/argv" ||
   grep -qxF -- "--llm-verify" "$work/enrich/argv"; then
   fail "enrich: expected --llm without --llm-verify on the cognium command line"
+fi
+if ! grep -qxF -- "LLM_BASE_URL=https://llm.example.com/v1" "$work/enrich/env.llm" ||
+  ! grep -qxF -- "LLM_ENRICHMENT_MODEL=enrich-model" "$work/enrich/env.llm"; then
+  fail "enrich: endpoint and model were not passed as LLM_BASE_URL and LLM_ENRICHMENT_MODEL"
 fi
 if ! grep -qxF -- "circle-ir-ai" "$work/enrich/npm"; then
   fail "enrich: circle-ir-ai was not installed for a model-backed scan"

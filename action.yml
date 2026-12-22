@@ -40,7 +40,7 @@ inputs:
     required: false
     default: "false"
   llm-base-url:
-    description: OpenAI-compatible LLM base URL. Required only when mode is llm unless configured through environment variables.
+    description: OpenAI-compatible LLM base URL for the llm, enrich and verify modes, passed to cognium as LLM_BASE_URL. Needed unless COGNIUM_ENDPOINT or LLM_BASE_URL is already set in the environment.
     required: false
     default: ""
   llm-api-key:
@@ -48,7 +48,7 @@ inputs:
     required: false
     default: ""
   llm-model:
-    description: LLM model name used when mode is llm.
+    description: LLM model name for the llm, enrich and verify modes, passed to cognium as LLM_ENRICHMENT_MODEL.
     required: false
     default: ""
   file-timeout:
